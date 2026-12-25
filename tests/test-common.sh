@@ -1,0 +1,118 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
+source "$ROOT/lib/common.sh"
+source "$ROOT/lib/metadata.sh"
+
+pass=0
+fail=0
+TMP="$(mktemp -d)"
+trap 'rm -rf "$TMP"' EXIT
+
+check() {
+    local name="$1"; shift
+    if "$@"; then
+        printf 'ok - %s\n' "$name"; ((pass += 1))
+    else
+        printf 'not ok - %s\n' "$name"; ((fail += 1))
+    fi
+}
+
+check_slugify() {
+    [[ "$(slugify 'My Survival!' )" == "my-survival" ]]
+}
+
+check_metadata_merge() {
+    local dir="$TMP/merge"
+    mkdir -p "$dir"
+    save_server_metadata "$dir" '{"game":"minecraft","rcon_password":"secret"}'
+    save_server_metadata "$dir" '{"software":"paper","server_port":25570}'
+    python3 - "$dir/server.json" <<'PY'
+import json, sys
+x=json.load(open(sys.argv[1]))
+assert x["game"] == "minecraft"
+assert x["rcon_password"] == "secret"
+assert x["software"] == "paper"
+assert x["server_port"] == 25570
+PY
+}
+
+check_discovery_vanilla() {
+    local dir="$TMP/minecraft-vanilla"
+    mkdir -p "$dir"
+    touch "$dir/server.jar"
+    cat > "$dir/server.properties" <<'EOF'
+server-port=25570
+rcon.port=25576
+rcon.password=testpass
+enable-rcon=true
+difficulty=hard
+EOF
+    metadata_discover 'gameserver-minecraft-vanilla-test' "$dir"
+    python3 - "$dir/server.json" <<'PY'
+import json, sys
+x=json.load(open(sys.argv[1]))
+assert x["game"] == "minecraft"
+assert x["software"] == "vanilla"
+assert x["server_port"] == 25570
+assert x["rcon_password"] == "testpass"
+assert x["rcon_enabled"] is True
+PY
+}
+
+check_discovery_fabric() {
+    local dir="$TMP/minecraft-fabric"
+    mkdir -p "$dir"
+    touch "$dir/fabric-server-launch.jar"
+    metadata_discover 'gameserver-minecraft-fabric-test' "$dir"
+    python3 - "$dir/server.json" <<'PY'
+import json, sys
+x=json.load(open(sys.argv[1]))
+assert x["software"] == "fabric"
+PY
+}
+
+check_discovery_forge() {
+    local dir="$TMP/minecraft-forge"
+    mkdir -p "$dir"
+    touch "$dir/run-forge.sh"
+    metadata_discover 'gameserver-minecraft-forge-test' "$dir"
+    python3 - "$dir/server.json" <<'PY'
+import json, sys
+x=json.load(open(sys.argv[1]))
+assert x["software"] == "forge"
+PY
+}
+
+check_discovery_steam() {
+    local dir="$TMP/terraria"
+    mkdir -p "$dir"
+    metadata_discover 'gameserver-terraria-test' "$dir"
+    python3 - "$dir/server.json" <<'PY'
+import json, sys
+x=json.load(open(sys.argv[1]))
+assert x["game"] == "terraria"
+assert x["app_id"] == "105600"
+assert x["update_method"] == "steamcmd"
+PY
+}
+
+check_backup_helper() {
+    local dir="$TMP/backup"
+    mkdir -p "$dir/world"
+    echo data > "$dir/world/world.dat"
+    local backup
+    backup="$(backup_server_files "$dir" test)"
+    [[ -f "$backup/files-before-update.tgz" ]]
+}
+
+check 'slugify' check_slugify
+check 'metadata merge' check_metadata_merge
+check 'Vanilla discovery' check_discovery_vanilla
+check 'Fabric discovery' check_discovery_fabric
+check 'Forge discovery' check_discovery_forge
+check 'Terraria discovery' check_discovery_steam
+check 'backup helper' check_backup_helper
+
+printf '\n%d passed, %d failed\n' "$pass" "$fail"
+(( fail == 0 ))
