@@ -4,6 +4,8 @@
 set -Eeuo pipefail
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+source "$SCRIPT_DIR/lib/common.sh"
+source "$SCRIPT_DIR/lib/metadata.sh"
 
 command -v systemctl >/dev/null 2>&1 || {
     echo "systemctl is required."
@@ -84,48 +86,7 @@ while true; do
             server_dir="$(systemctl show -p WorkingDirectory --value "$service" 2>/dev/null)"
             if [[ -n "$server_dir" && ! -f "$server_dir/server.json" ]]; then
                 echo "Metadata missing; discovering server information automatically..."
-                python3 - "$service" "$server_dir" <<'PY'
-import glob, json, re, sys
-from pathlib import Path
-service, directory = sys.argv[1], Path(sys.argv[2])
-path, properties = directory / "server.json", directory / "server.properties"
-text = properties.read_text(errors="replace") if properties.exists() else ""
-try:
-    existing = json.loads(path.read_text())
-except (FileNotFoundError, json.JSONDecodeError):
-    existing = {}
-def prop(name, default=""):
-    match = re.search(rf"(?m)^{re.escape(name)}=(.*)$", text)
-    return match.group(1).strip() if match else default
-name = service.removeprefix("gameserver-")
-if name.startswith("minecraft-"):
-    software = "unknown"
-    if (directory / "fabric-server-launch.jar").exists(): software = "fabric"
-    elif (directory / "run-forge.sh").exists(): software = "forge"
-    elif glob.glob(str(directory / "purpur*.jar")): software = "purpur"
-    elif glob.glob(str(directory / "paper*.jar")): software = "paper"
-    elif glob.glob(str(directory / "server.jar")).exists(): software = "vanilla"
-    data={
-        "game":"minecraft",
-        "software":software,
-        "requested_version":existing.get("requested_version", "latest"),
-        "installed_version":existing.get("installed_version", "unknown"),
-        "server_port":int(prop("server-port","25565") or 25565),
-        "rcon_port":int(prop("rcon.port","25575") or 25575),
-        "rcon_password":prop("rcon.password","rcon"),
-        "difficulty":prop("difficulty","normal"),
-        "service":service,
-        "working_directory":str(directory)
-    }
-elif name.startswith("terraria-"):
-    data={"game":"terraria","software":"terraria","app_id":"105600","service":service,"working_directory":str(directory)}
-elif name.startswith("tmodloader-"):
-    data={"game":"tmodloader","software":"tmodloader","app_id":"1281930","service":service,"working_directory":str(directory)}
-else:
-    data={"game":"unknown","software":"unknown","service":service,"working_directory":str(directory)}
-merged = existing | data
-path.write_text(json.dumps(merged, indent=2) + "\n")
-PY
+                metadata_discover "$service" "$server_dir"
             fi
             [[ -n "$server_dir" && -f "$server_dir/server.json" ]] || { echo "No saved server metadata found."; continue; }
 

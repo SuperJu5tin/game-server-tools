@@ -23,7 +23,7 @@ During Minecraft setup you can configure:
 
 RCON is enabled automatically. The password is stored in `server.properties` and `server.json`; restrict filesystem access because both contain the credential.
 
-The manager saves server details in `<server-directory>/server.json`. If metadata is missing or stale, use **Discover/regenerate server metadata** in `run.sh`; discovery reads systemd's working directory and server configuration, and uses service/filename/launcher hints for the game and software type.
+The manager saves server details in `<server-directory>/server.json`. If metadata is missing or stale, use **Discover/regenerate server metadata** in `run.sh`; discovery reads systemd's working directory, `server.properties`, and known launcher/jar filenames to rebuild or merge the saved details.
 
 Minecraft update checks compare the saved installed Minecraft release with a requested or latest release. Updates are staged before replacing the live launcher/jar where possible. Terraria and tModLoader updates use SteamCMD. Before an update, the manager creates a backup under `<server-directory>/backups/update-<timestamp>/`.
 
@@ -63,6 +63,16 @@ sudo systemctl status gameserver-minecraft-paper-survival
 sudo journalctl -u gameserver-minecraft-paper-survival -f
 sudo systemctl stop gameserver-minecraft-paper-survival
 ```
+
+## Tests
+
+Run the local fixture suite; it does not require systemd, SteamCMD, Java, or network access:
+
+```bash
+bash tests/run.sh
+```
+
+The suite checks shell and embedded-Python syntax, shared metadata/backup helpers, and representative Minecraft, Terraria, and tModLoader layouts.
 
 ## Important notes
 

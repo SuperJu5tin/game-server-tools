@@ -17,20 +17,47 @@ require_command() {
 }
 
 save_server_metadata() {
-    # Arguments: server directory, JSON object string.
+    # Arguments: server directory, JSON object string or no object to merge stdin.
     local server_dir="$1"
-    local json="$2"
+    local json="${2:-}"
     python3 - "$server_dir/server.json" "$json" <<'PY'
 import json, sys
 from pathlib import Path
+
 path = Path(sys.argv[1])
+arg = sys.argv[2]
 try:
-    data = json.loads(sys.argv[2])
-    if not isinstance(data, dict):
+    incoming = json.loads(arg) if arg else json.load(sys.stdin)
+    if not isinstance(incoming, dict):
         raise ValueError("metadata must be a JSON object")
 except (json.JSONDecodeError, ValueError) as exc:
     raise SystemExit(f"Invalid server metadata: {exc}")
-path.write_text(json.dumps(data, indent=2) + "\n")
+
+existing = {}
+if path.exists():
+    try:
+        loaded = json.loads(path.read_text())
+        if isinstance(loaded, dict):
+            existing = loaded
+    except json.JSONDecodeError:
+        pass
+
+existing.update(incoming)
+path.parent.mkdir(parents=True, exist_ok=True)
+path.write_text(json.dumps(existing, indent=2, sort_keys=True) + "\n")
+PY
+}
+
+metadata_get() {
+    local server_dir="$1"
+    local key="$2"
+    python3 - "$server_dir/server.json" "$key" <<'PY'
+import json, sys
+try:
+    data = json.load(open(sys.argv[1]))
+    print(data.get(sys.argv[2], ""))
+except (FileNotFoundError, json.JSONDecodeError, OSError):
+    print("")
 PY
 }
 
@@ -39,6 +66,7 @@ slugify() {
     local value="${1,,}"
     value="${value// /-}"
     value="$(printf '%s' "$value" | tr -cd 'a-z0-9_-')"
+    value="$(printf '%s' "$value" | sed 's/-\{2,\}/-/g; s/^-*//; s/-*$//')"
     [[ -n "$value" ]] || die "The server name must contain letters or numbers."
     printf '%s' "$value"
 }
@@ -99,4 +127,20 @@ finish_server() {
     printf '  sudo systemctl status %s\n' "$service_name"
     printf '  sudo journalctl -u %s -f\n' "$service_name"
     printf '  sudo systemctl stop %s\n' "$service_name"
+}
+
+backup_server_files() {
+    # Arguments: server directory, backup label.
+    # Creates a timestamped, compressed snapshot outside live world/logs.
+    local server_dir="$1"
+    local label="${2:-update}"
+    label="$(printf '%s' "$label" | tr -cd 'a-zA-Z0-9_-')"
+    [[ -n "$label" ]] || label="update"
+    local backup_dir="$server_dir/backups/${label}-$(date +%Y%m%d-%H%M%S)"
+    mkdir -p "$backup_dir"
+    tar -czf "$backup_dir/files-before-update.tgz" \
+        -C "$server_dir" \
+        --exclude=backups --exclude=world* --exclude='*.log' --exclude=logs \
+        .
+    printf '%s\n' "$backup_dir"
 }
