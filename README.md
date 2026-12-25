@@ -12,11 +12,20 @@ chmod +x new-server.sh run.sh games/*/*.sh
 ./new-server.sh
 ```
 
-Run `./run.sh` to manage installed servers. Selecting a Minecraft server also provides an **Open mcrcon** action, which reads the RCON host, port, and password from that server's `server.properties`.
+Run `./run.sh` to manage installed servers. Selecting a Minecraft server provides an **Open mcrcon** action, which reads the RCON settings from `server.properties`.
 
-During Minecraft setup you can configure the game port, RCON port, RCON password (default `rcon`), and difficulty (default `normal`). RCON is enabled automatically.
+During Minecraft setup you can configure:
 
-The manager saves general server details in `<server-directory>/server.json`. Minecraft update checks compare the saved installed version with the requested or latest Minecraft release. Terraria and tModLoader updates use SteamCMD. Updates stop a running service, create a backup under `backups/update-<timestamp>`, apply the update, and restart the service if it was running.
+- Server port (default `25565`)
+- RCON port (default `25575`)
+- RCON password (default `rcon`)
+- Difficulty (default `normal`)
+
+RCON is enabled automatically. The password is stored in `server.properties` and `server.json`; restrict filesystem access because both contain the credential.
+
+The manager saves server details in `<server-directory>/server.json`. If metadata is missing or stale, use **Discover/regenerate server metadata** in `run.sh`; discovery reads systemd's working directory and server configuration, and uses service/filename/launcher hints for the game and software type.
+
+Minecraft update checks compare the saved installed Minecraft release with a requested or latest release. Updates are staged before replacing the live launcher/jar where possible. Terraria and tModLoader updates use SteamCMD. Before an update, the manager creates a backup under `<server-directory>/backups/update-<timestamp>/`.
 
 ## Requirements
 
@@ -59,7 +68,7 @@ sudo systemctl stop gameserver-minecraft-paper-survival
 
 - Minecraft creates `eula.txt` with `eula=false`. Read and accept the Minecraft EULA yourself before setting it to `true`.
 - Review `server.properties`, Terraria `serverconfig.txt`, and tModLoader's first-run configuration before opening the server to players.
-- Back up world folders before updating server software.
+- Automatic update backups are local recovery snapshots; continue to maintain separate off-host/world backups for disaster recovery.
 - Do not expose game ports directly to the internet without appropriate firewall rules and a plan for your ISP's inbound-port restrictions.
 - The tModLoader SteamCMD layout can change between releases. If its module cannot locate the server launcher, inspect the installed directory and adjust `games/tmodloader/create.sh`.
 - These scripts create system services but do not configure firewall rules, router port forwarding, backups, or public tunnels.

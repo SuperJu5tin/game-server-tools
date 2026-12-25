@@ -118,8 +118,9 @@ RUNEOF
 sed -i "s/__MC_TYPE__/$MC_TYPE/g" "$SERVER_DIR/run.sh"
 chmod +x "$SERVER_DIR/run.sh"
 
-save_server_metadata "$SERVER_DIR" "$(python3 - "$MC_TYPE" "$MC_VERSION" "$RESOLVED_MC_VERSION" "$MC_PORT" "$RCON_PORT" "$RCON_PASSWORD" "$DIFFICULTY" <<'PY'
+save_server_metadata "$SERVER_DIR" "$(python3 - "$MC_TYPE" "$MC_VERSION" "$RESOLVED_MC_VERSION" "$MC_PORT" "$RCON_PORT" "$RCON_PASSWORD" "$DIFFICULTY" "$SERVICE_NAME" "$SERVER_DIR" <<'PY'
 import json, sys
+from datetime import datetime, timezone
 print(json.dumps({
     "game": "minecraft",
     "software": sys.argv[1],
@@ -128,7 +129,10 @@ print(json.dumps({
     "server_port": int(sys.argv[4]),
     "rcon_port": int(sys.argv[5]),
     "rcon_password": sys.argv[6],
-    "difficulty": sys.argv[7]
+    "difficulty": sys.argv[7],
+    "service": sys.argv[8],
+    "working_directory": sys.argv[9],
+    "updated_at": datetime.now(timezone.utc).isoformat()
 }))
 PY
 )"

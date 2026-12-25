@@ -20,7 +20,18 @@ save_server_metadata() {
     # Arguments: server directory, JSON object string.
     local server_dir="$1"
     local json="$2"
-    printf '%s\n' "$json" > "$server_dir/server.json"
+    python3 - "$server_dir/server.json" "$json" <<'PY'
+import json, sys
+from pathlib import Path
+path = Path(sys.argv[1])
+try:
+    data = json.loads(sys.argv[2])
+    if not isinstance(data, dict):
+        raise ValueError("metadata must be a JSON object")
+except (json.JSONDecodeError, ValueError) as exc:
+    raise SystemExit(f"Invalid server metadata: {exc}")
+path.write_text(json.dumps(data, indent=2) + "\n")
+PY
 }
 
 slugify() {

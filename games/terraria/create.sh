@@ -47,7 +47,20 @@ exec "$SERVER_BIN" -config "$SERVER_DIR/serverconfig.txt"
 RUNEOF
 chmod +x "$SERVER_DIR/run.sh"
 
-save_server_metadata "$SERVER_DIR" '{"game":"terraria","app_id":"105600","update_method":"steamcmd"}'
+save_server_metadata "$SERVER_DIR" "$(python3 - "$SERVICE_NAME" "$SERVER_DIR" <<'PY'
+import json, sys
+from datetime import datetime, timezone
+print(json.dumps({
+    "game": "terraria",
+    "software": "terraria",
+    "app_id": "105600",
+    "update_method": "steamcmd",
+    "service": sys.argv[1],
+    "working_directory": sys.argv[2],
+    "updated_at": datetime.now(timezone.utc).isoformat()
+}))
+PY
+)"
 
 create_service "$SERVICE_NAME" "$SERVER_DIR" "Terraria - $SLUG" "$SERVER_DIR/run.sh"
 finish_server "$SERVER_DIR" "$SERVICE_NAME"

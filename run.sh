@@ -90,20 +90,41 @@ from pathlib import Path
 service, directory = sys.argv[1], Path(sys.argv[2])
 path, properties = directory / "server.json", directory / "server.properties"
 text = properties.read_text(errors="replace") if properties.exists() else ""
+try:
+    existing = json.loads(path.read_text())
+except (FileNotFoundError, json.JSONDecodeError):
+    existing = {}
 def prop(name, default=""):
     match = re.search(rf"(?m)^{re.escape(name)}=(.*)$", text)
     return match.group(1).strip() if match else default
 name = service.removeprefix("gameserver-")
 if name.startswith("minecraft-"):
-    software = "fabric" if (directory / "fabric-server-launch.jar").exists() else "vanilla"
-    data={"game":"minecraft","software":software,"requested_version":"latest","installed_version":"unknown","server_port":int(prop("server-port","25565") or 25565),"rcon_port":int(prop("rcon.port","25575") or 25575),"rcon_password":prop("rcon.password","rcon"),"difficulty":prop("difficulty","normal"),"service":service,"working_directory":str(directory)}
+    software = "unknown"
+    if (directory / "fabric-server-launch.jar").exists(): software = "fabric"
+    elif (directory / "run-forge.sh").exists(): software = "forge"
+    elif glob.glob(str(directory / "purpur*.jar")): software = "purpur"
+    elif glob.glob(str(directory / "paper*.jar")): software = "paper"
+    elif glob.glob(str(directory / "server.jar")).exists(): software = "vanilla"
+    data={
+        "game":"minecraft",
+        "software":software,
+        "requested_version":existing.get("requested_version", "latest"),
+        "installed_version":existing.get("installed_version", "unknown"),
+        "server_port":int(prop("server-port","25565") or 25565),
+        "rcon_port":int(prop("rcon.port","25575") or 25575),
+        "rcon_password":prop("rcon.password","rcon"),
+        "difficulty":prop("difficulty","normal"),
+        "service":service,
+        "working_directory":str(directory)
+    }
 elif name.startswith("terraria-"):
     data={"game":"terraria","software":"terraria","app_id":"105600","service":service,"working_directory":str(directory)}
 elif name.startswith("tmodloader-"):
     data={"game":"tmodloader","software":"tmodloader","app_id":"1281930","service":service,"working_directory":str(directory)}
 else:
     data={"game":"unknown","software":"unknown","service":service,"working_directory":str(directory)}
-path.write_text(json.dumps(data, indent=2) + "\n")
+merged = existing | data
+path.write_text(json.dumps(merged, indent=2) + "\n")
 PY
             fi
             [[ -n "$server_dir" && -f "$server_dir/server.json" ]] || { echo "No saved server metadata found."; continue; }
@@ -142,23 +163,49 @@ PY
 
                 backup_dir="$server_dir/backups/update-$(date +%Y%m%d-%H%M%S)"
                 mkdir -p "$backup_dir"
-                [[ -f "$server_dir/server.jar" ]] && cp -a "$server_dir/server.jar" "$backup_dir/"
-                [[ -f "$server_dir/fabric-server-launch.jar" ]] && cp -a "$server_dir/fabric-server-launch.jar" "$backup_dir/"
+                tar -czf "$backup_dir/files-before-update.tgz" -C "$server_dir" --exclude=backups --exclude=world* --exclude="*.log" --exclude=logs .
 
-                export MC_VERSION="$resolved"
+                # Install into a staging directory so a failed download cannot partially
+                # overwrite the live server.  The install script writes launcher files
+                # and an EULA file according to the selected Minecraft implementation.
+                stage_dir="$(mktemp -d)"
+                cp -a "$server_dir/eula.txt" "$stage_dir/eula.txt" 2>/dev/null || true
+                export SERVER_DIR="$stage_dir" MC_TYPE="$software" MC_VERSION="$resolved"
                 if bash "$SCRIPT_DIR/games/minecraft/install.sh"; then
-                    python3 - "$server_dir/server.json" "$resolved" <<'PY'
+                    if [[ "$software" == "vanilla" || "$software" == "paper" || "$software" == "purpur" ]]; then
+                        install -m 0644 "$stage_dir/server.jar" "$server_dir/server.jar"
+                    elif [[ "$software" == "fabric" ]]; then
+                        install -m 0644 "$stage_dir/fabric-server-launch.jar" "$server_dir/fabric-server-launch.jar"
+                    elif [[ "$software" == "forge" ]]; then
+                        [[ -f "$stage_dir/run-forge.sh" ]] || { rm -rf "$stage_dir"; echo "Forge update did not produce run-forge.sh."; [[ "$was_active" == true ]] && sudo systemctl start "$service"; continue; }
+                        cp -a "$stage_dir/run-forge.sh" "$server_dir/run-forge.sh"
+                        cp -a "$stage_dir/libraries" "$server_dir/" 2>/dev/null || true
+                        cp -a "$stage_dir/forge-"*.jar "$server_dir/" 2>/dev/null || true
+                    else
+                        rm -rf "$stage_dir"
+                        echo "Unsupported Minecraft software type: $software"
+                        [[ "$was_active" == true ]] && sudo systemctl start "$service"
+                        continue
+                    fi
+
+                    python3 - "$server_dir/server.json" "$mc_version" "$resolved" "$service" "$server_dir" <<'PY'
 import json, pathlib, sys
+from datetime import datetime, timezone
 path = pathlib.Path(sys.argv[1])
 data = json.loads(path.read_text())
 data["requested_version"] = sys.argv[2]
-data["installed_version"] = sys.argv[2]
+data["installed_version"] = sys.argv[3]
+data["service"] = sys.argv[4]
+data["working_directory"] = sys.argv[5]
+data["updated_at"] = datetime.now(timezone.utc).isoformat()
 path.write_text(json.dumps(data, indent=2) + "\n")
 PY
+                    rm -rf "$stage_dir"
                     echo "Minecraft updated to $resolved. Backup: $backup_dir"
                     [[ "$was_active" == true ]] && sudo systemctl start "$service"
                 else
-                    echo "Minecraft update failed; existing backup is at $backup_dir"
+                    rm -rf "$stage_dir"
+                    echo "Minecraft update failed; live server files were not changed. Backup: $backup_dir"
                     [[ "$was_active" == true ]] && sudo systemctl start "$service"
                 fi
 
@@ -173,8 +220,21 @@ PY
                 backup_dir="$server_dir/backups/update-$(date +%Y%m%d-%H%M%S)"
                 mkdir -p "$backup_dir"
                 tar -czf "$backup_dir/files-before-update.tgz" -C "$server_dir" --exclude=backups .
-                steamcmd +force_install_dir "$server_dir" +login anonymous +app_update "$app_id" validate +quit
-                echo "SteamCMD update completed for $game. Backup: $backup_dir"
+                if steamcmd +force_install_dir "$server_dir" +login anonymous +app_update "$app_id" validate +quit; then
+                    python3 - "$server_dir/server.json" "$service" "$server_dir" <<'PY'
+import json, pathlib, sys
+from datetime import datetime, timezone
+path = pathlib.Path(sys.argv[1])
+data = json.loads(path.read_text())
+data["service"] = sys.argv[2]
+data["working_directory"] = sys.argv[3]
+data["updated_at"] = datetime.now(timezone.utc).isoformat()
+path.write_text(json.dumps(data, indent=2) + "\n")
+PY
+                    echo "SteamCMD update completed for $game. Backup: $backup_dir"
+                else
+                    echo "SteamCMD update failed for $game. Backup: $backup_dir"
+                fi
                 [[ "$was_active" == true ]] && sudo systemctl start "$service"
             else
                 echo "Saved metadata does not identify a supported update type."
