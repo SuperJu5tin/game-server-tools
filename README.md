@@ -1,0 +1,65 @@
+# Game Server Tools
+
+A small CLI-first systemd manager for Minecraft, Terraria, and tModLoader.
+
+## Install
+
+Extract this folder somewhere under your home directory, then:
+
+```bash
+cd ~/game-server-tools
+chmod +x new-server.sh run.sh games/*/*.sh
+./new-server.sh
+```
+
+Run `./run.sh` to manage installed servers. Selecting a Minecraft server also provides an **Open mcrcon** action, which reads the RCON host, port, and password from that server's `server.properties`.
+
+During Minecraft setup you can configure the game port, RCON port, RCON password (default `rcon`), and difficulty (default `normal`). RCON is enabled automatically.
+
+The manager saves general server details in `<server-directory>/server.json`. Minecraft update checks compare the saved installed version with the requested or latest Minecraft release. Terraria and tModLoader updates use SteamCMD. Updates stop a running service, create a backup under `backups/update-<timestamp>`, apply the update, and restart the service if it was running.
+
+## Requirements
+
+Ubuntu/Debian packages:
+
+```bash
+sudo apt update
+sudo apt install curl python3 openjdk-21-jre-headless
+```
+
+For Minecraft RCON access, install `mcrcon` and ensure it is available in `PATH`.
+
+Minecraft Java requirements vary by Minecraft release. Use the Java version required by the specific Minecraft release; newer versions may require a newer JRE.
+
+Terraria and tModLoader modules require SteamCMD. On Ubuntu, if SteamCMD is not available in your enabled repositories, enable Multiverse and i386 support first:
+
+```bash
+sudo dpkg --add-architecture i386
+sudo add-apt-repository multiverse
+sudo apt update
+sudo apt install steamcmd
+```
+
+## Where servers live
+
+- Minecraft: `/opt/game-servers/minecraft/<software>-<name>/`
+- Terraria: `/opt/game-servers/terraria/<name>/`
+- tModLoader: `/opt/game-servers/tmodloader/<name>/`
+
+## systemd commands
+
+```bash
+sudo systemctl enable --now gameserver-minecraft-paper-survival
+sudo systemctl status gameserver-minecraft-paper-survival
+sudo journalctl -u gameserver-minecraft-paper-survival -f
+sudo systemctl stop gameserver-minecraft-paper-survival
+```
+
+## Important notes
+
+- Minecraft creates `eula.txt` with `eula=false`. Read and accept the Minecraft EULA yourself before setting it to `true`.
+- Review `server.properties`, Terraria `serverconfig.txt`, and tModLoader's first-run configuration before opening the server to players.
+- Back up world folders before updating server software.
+- Do not expose game ports directly to the internet without appropriate firewall rules and a plan for your ISP's inbound-port restrictions.
+- The tModLoader SteamCMD layout can change between releases. If its module cannot locate the server launcher, inspect the installed directory and adjust `games/tmodloader/create.sh`.
+- These scripts create system services but do not configure firewall rules, router port forwarding, backups, or public tunnels.
