@@ -1,0 +1,12 @@
+{
+  "plugins": [
+    {
+      "name": "Example plugin",
+      "provider": "modrinth",
+      "project": "project-slug-or-id",
+      "file": "plugins/ExamplePlugin.jar",
+      "loaders": ["paper"],
+      "installed_version": "1.0.0"
+    }
+  ]
+}

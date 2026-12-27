@@ -1,0 +1,147 @@
+#!/usr/bin/env python3
+"""Check and update manifest-managed Minecraft plugins."""
+from __future__ import annotations
+
+import argparse
+import json
+import shutil
+import sys
+import tempfile
+import urllib.error
+import urllib.parse
+import urllib.request
+from pathlib import Path
+
+USER_AGENT = "game-server-tools/1.0"
+
+
+def request_json(url: str):
+    request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+    with urllib.request.urlopen(request, timeout=30) as response:
+        return json.load(response)
+
+
+def download(url: str, destination: Path) -> None:
+    request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+    with urllib.request.urlopen(request, timeout=60) as response, destination.open("wb") as output:
+        shutil.copyfileobj(response, output)
+
+
+def load_manifest(path: Path) -> list[dict]:
+    try:
+        data = json.loads(path.read_text())
+    except (FileNotFoundError, json.JSONDecodeError) as exc:
+        raise SystemExit(f"Could not read plugin manifest {path}: {exc}")
+    if not isinstance(data, dict) or not isinstance(data.get("plugins"), list):
+        raise SystemExit(f"Plugin manifest {path} must contain a plugins array.")
+    result = []
+    for item in data["plugins"]:
+        if not isinstance(item, dict):
+            raise SystemExit("Each plugin manifest entry must be an object.")
+        for field in ("name", "provider", "project", "file"):
+            if not isinstance(item.get(field), str) or not item[field].strip():
+                raise SystemExit(f"Each plugin entry requires a non-empty {field}.")
+        if item["provider"] not in {"modrinth", "hangar"}:
+            raise SystemExit(f"Unsupported plugin provider: {item['provider']}")
+        result.append(item)
+    return result
+
+
+def modrinth_latest(item: dict, minecraft_version: str, software: str) -> tuple[str, str]:
+    loaders = item.get("loaders") or ([software] if software in {"paper", "purpur", "fabric", "forge"} else [])
+    query = {"game_versions": json.dumps([minecraft_version])}
+    if loaders:
+        query["loaders"] = json.dumps(loaders)
+    url = "https://api.modrinth.com/v2/project/{}/version?{}".format(
+        urllib.parse.quote(item["project"], safe="/"), urllib.parse.urlencode(query)
+    )
+    versions = request_json(url)
+    if not versions:
+        raise SystemExit(f"No compatible Modrinth release found for {item['name']}.")
+    version = versions[0]
+    files = [file for file in version.get("files", []) if file.get("primary")]
+    files = files or version.get("files", [])
+    if not files or not files[0].get("url"):
+        raise SystemExit(f"Modrinth release {version.get('version_number', '?')} has no downloadable file for {item['name']}.")
+    return version.get("version_number", version.get("id", "unknown")), files[0]["url"]
+
+
+def hangar_latest(item: dict, minecraft_version: str, software: str) -> tuple[str, str]:
+    project = item["project"].strip("/")
+    url = f"https://hangar.papermc.io/api/v1/projects/{project}/versions?limit=25&platform={urllib.parse.quote(software.upper())}"
+    data = request_json(url)
+    versions = data.get("result", []) if isinstance(data, dict) else []
+    for version in versions:
+        dependencies = version.get("platformDependencies", {})
+        supported = dependencies.get(software.upper(), [])
+        if not supported or minecraft_version in supported or any(minecraft_version in value for value in supported):
+            number = version.get("name") or version.get("version", "unknown")
+            download_url = f"https://hangar.papermc.io/api/v1/projects/{project}/versions/{urllib.parse.quote(number)}/{software.upper()}/download"
+            return number, download_url
+    raise SystemExit(f"No compatible Hangar release found for {item['name']}.")
+
+
+def latest(item: dict, minecraft_version: str, software: str) -> tuple[str, str]:
+    if item["provider"] == "modrinth":
+        return modrinth_latest(item, minecraft_version, software)
+    return hangar_latest(item, minecraft_version, software)
+
+
+def inspect_plugins(directory: Path, manifest: Path, minecraft_version: str, software: str) -> list[dict]:
+    updates = []
+    for item in load_manifest(manifest):
+        target = directory / item["file"]
+        installed = item.get("installed_version", "unknown")
+        available, url = latest(item, minecraft_version, software)
+        if installed != available:
+            updates.append({"item": item, "target": target, "installed": installed, "available": available, "url": url})
+    return updates
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("command", choices=("check", "update"))
+    parser.add_argument("directory", type=Path)
+    parser.add_argument("manifest", type=Path)
+    parser.add_argument("minecraft_version")
+    parser.add_argument("software")
+    args = parser.parse_args()
+    updates = inspect_plugins(args.directory, args.manifest, args.minecraft_version, args.software)
+    if args.command == "check":
+        print(json.dumps([
+            {
+                "name": update["item"]["name"],
+                "installed": update["installed"],
+                "available": update["available"],
+                "url": update["url"],
+            }
+            for update in updates
+        ]))
+        return 0
+    for update in updates:
+        target = update["target"]
+        target.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile(dir=target.parent, suffix=".download", delete=False) as temporary:
+            temporary_path = Path(temporary.name)
+        try:
+            download(update["url"], temporary_path)
+            temporary_path.replace(target)
+        finally:
+            temporary_path.unlink(missing_ok=True)
+        update["item"]["installed_version"] = update["available"]
+    manifest_items = load_manifest(args.manifest)
+    by_name = {item["name"]: item for item in manifest_items}
+    for update in updates:
+        by_name[update["item"]["name"]]["installed_version"] = update["available"]
+    args.manifest.write_text(json.dumps({"plugins": list(by_name.values())}, indent=2) + "\n")
+    print(json.dumps([{"name": update["item"]["name"], "version": update["available"]} for update in updates]))
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        raise SystemExit(main())
+    except urllib.error.HTTPError as exc:
+        raise SystemExit(f"Plugin provider returned HTTP {exc.code}: {exc.reason}")
+    except urllib.error.URLError as exc:
+        raise SystemExit(f"Could not reach plugin provider: {exc.reason}")

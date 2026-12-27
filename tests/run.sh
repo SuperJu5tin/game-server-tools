@@ -53,4 +53,7 @@ bash "$ROOT/tests/test-games.sh" || fail=1
 printf '\n== Manager regression tests ==\n'
 bash "$ROOT/tests/test-manager.sh" || fail=1
 
+printf '\n== Plugin manager tests ==\n'
+python3 "$ROOT/tests/test-plugins.py" || fail=1
+
 exit "$fail"

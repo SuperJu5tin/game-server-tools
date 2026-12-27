@@ -53,8 +53,9 @@ while true; do
     echo "9) Check/update server software"
     echo "10) Show saved server info"
     echo "11) Discover/regenerate server metadata"
-    echo "12) Back"
-    read -rp "Action [1-12]: " action
+    echo "12) Check/update plugins"
+    echo "13) Back"
+    read -rp "Action [1-13]: " action
 
     case "$action" in
         1) sudo systemctl start "$service" ;;
@@ -214,7 +215,48 @@ PY
 
             metadata_discover "$service" "$server_dir"
             ;;
-        12) continue ;;
+        12)
+            server_dir="$(systemctl show -p WorkingDirectory --value "$service" 2>/dev/null)"
+            [[ -n "$server_dir" && -f "$server_dir/server.json" ]] || { echo "No saved server metadata found."; continue; }
+            game="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("game",""))' "$server_dir/server.json")"
+            software="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("software",""))' "$server_dir/server.json")"
+            [[ "$game" == "minecraft" && "$software" =~ ^(paper|purpur)$ ]] || { echo "Plugin updates currently support Paper and Purpur Minecraft servers only."; continue; }
+            manifest="$server_dir/plugins.json"
+            if [[ ! -f "$manifest" ]]; then
+                cat > "$manifest" <<'EOF'
+{
+  "plugins": []
+}
+EOF
+                echo "Created $manifest. Add your plugins there, then run action 12 again."
+                continue
+            fi
+            minecraft_version="$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d.get("installed_version", ""))' "$server_dir/server.json")"
+            [[ "$minecraft_version" =~ ^[0-9]+(\.[0-9]+){1,2}$ ]] || { echo "Installed Minecraft version is unknown; discover metadata first."; continue; }
+            check_output="$(python3 "$SCRIPT_DIR/lib/plugin-manager.py" check "$server_dir" "$manifest" "$minecraft_version" "$software")" || { echo "$check_output"; continue; }
+            if [[ "$check_output" == "[]" ]]; then
+                echo "All manifest plugins are up to date."
+                continue
+            fi
+            python3 - "$check_output" <<'PY'
+import json, sys
+for plugin in json.loads(sys.argv[1]):
+    print(f"  {plugin['name']}: {plugin['installed']} -> {plugin['available']}")
+PY
+            read -rp "Stop the server, back up plugins, and install these updates? [y/N]: " confirm
+            [[ "${confirm,,}" == "y" ]] || continue
+            was_active=false
+            [[ "$(systemctl is-active "$service" 2>/dev/null || true)" == "active" ]] && was_active=true
+            [[ "$was_active" == true ]] && sudo systemctl stop "$service"
+            plugin_backup="$(backup_server_files "$server_dir" plugins)"
+            if python3 "$SCRIPT_DIR/lib/plugin-manager.py" update "$server_dir" "$manifest" "$minecraft_version" "$software"; then
+                echo "Plugin updates installed. Backup: $plugin_backup"
+            else
+                echo "Plugin update failed. Backup: $plugin_backup"
+            fi
+            [[ "$was_active" == true ]] && sudo systemctl start "$service"
+            ;;
+        13) continue ;;
         *) echo "Invalid action." ;;
     esac
 done
