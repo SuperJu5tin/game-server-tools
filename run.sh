@@ -216,56 +216,7 @@ PY
                 continue
             fi
 
-            python3 - "$service" "$server_dir" <<'PY'
-import glob, json, re, sys
-from pathlib import Path
-
-service, directory = sys.argv[1], Path(sys.argv[2])
-path = directory / "server.json"
-properties = directory / "server.properties"
-
-try:
-    existing = json.loads(path.read_text())
-except (FileNotFoundError, json.JSONDecodeError):
-    existing = {}
-
-text = properties.read_text(errors="replace") if properties.exists() else ""
-def prop(name, default=""):
-    match = re.search(rf"(?m)^{re.escape(name)}=(.*)$", text)
-    return match.group(1).strip() if match else default
-
-name = service.removeprefix("gameserver-")
-if name.startswith("minecraft-"):
-    game, software = "minecraft", "vanilla"
-    if (directory / "fabric-server-launch.jar").exists(): software = "fabric"
-    elif glob.glob(str(directory / "paper*.jar")): software = "paper"
-    elif glob.glob(str(directory / "purpur*.jar")): software = "purpur"
-    elif glob.glob(str(directory / "bukkit*.jar")): software = "bukkit"
-    elif glob.glob(str(directory / "spigot*.jar")): software = "spigot"
-    elif glob.glob(str(directory / "forge*.jar")): software = "forge"
-    elif glob.glob(str(directory / "server.jar")).exists(): software = "vanilla"
-    data = {
-        "game": game,
-        "software": software,
-        "requested_version": existing.get("requested_version", prop("minecraft-version", "unknown")),
-        "installed_version": existing.get("installed_version", prop("minecraft-version", "unknown")),
-        "server_port": int(prop("server-port", "25565") or 25565),
-        "rcon_port": int(prop("rcon.port", "25575") or 25575),
-        "rcon_password": prop("rcon.password", "rcon"),
-        "difficulty": prop("difficulty", "normal"),
-        "service": service,
-        "working_directory": str(directory),
-    }
-elif name.startswith("terraria-"):
-    data = {"game":"terraria", "software":"terraria", "app_id":"105600", "service":service, "working_directory":str(directory)}
-elif name.startswith("tmodloader-"):
-    data = {"game":"tmodloader", "software":"tmodloader", "app_id":"1281930", "service":service, "working_directory":str(directory)}
-else:
-    data = {"game":"unknown", "software":"unknown", "service":service, "working_directory":str(directory)}
-
-path.write_text(json.dumps(data, indent=2) + "\n")
-print(json.dumps(data, indent=2))
-PY
+            metadata_discover "$service" "$server_dir"
             ;;
         12) continue ;;
         *) echo "Invalid action." ;;

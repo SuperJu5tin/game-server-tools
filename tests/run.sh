@@ -50,4 +50,7 @@ bash "$ROOT/tests/test-common.sh" || fail=1
 printf '\n== Game type tests ==\n'
 bash "$ROOT/tests/test-games.sh" || fail=1
 
+printf '\n== Manager regression tests ==\n'
+bash "$ROOT/tests/test-manager.sh" || fail=1
+
 exit "$fail"
