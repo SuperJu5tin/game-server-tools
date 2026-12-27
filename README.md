@@ -91,6 +91,8 @@ bash tests/run.sh
 
 The suite checks shell and embedded-Python syntax, shared metadata/backup helpers, and representative Minecraft, Terraria, and tModLoader layouts.
 
+See [CONTRIBUTING.md](CONTRIBUTING.md) for repository safety conventions, including the policy on forceful file deletion.
+
 ## Important notes
 
 - Minecraft creates `eula.txt` with `eula=false`. Read and accept the Minecraft EULA yourself before setting it to `true`.
