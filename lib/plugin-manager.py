@@ -161,17 +161,92 @@ def inspect_plugins(directory: Path, manifest: Path, minecraft_version: str, sof
     return updates
 
 
+def create_update_plan(directory: Path, manifest: Path, minecraft_version: str, software: str, output: Path) -> dict:
+    updates = inspect_plugins(directory, manifest, minecraft_version, software)
+    plan = {
+        "minecraft_version": minecraft_version,
+        "software": software,
+        "manifest": str(manifest),
+        "updates": [
+            {
+                "name": update["item"]["name"],
+                "file": str(update["target"].relative_to(directory)),
+                "installed": update["installed"],
+                "available": update["available"],
+                "url": update["url"],
+            }
+            for update in updates
+        ],
+    }
+    output.write_text(json.dumps(plan, indent=2) + "\n")
+    return plan
+
+
+def validate_update_plan(directory: Path, manifest: Path, plan_path: Path, minecraft_version: str, software: str) -> tuple[dict, dict[str, dict]]:
+    try:
+        plan = json.loads(plan_path.read_text())
+        if plan.get("manifest") != str(manifest) or not isinstance(plan.get("updates"), list):
+            raise ValueError("draft does not match this plugin manifest")
+        if plan.get("minecraft_version") != minecraft_version or plan.get("software") != software:
+            raise ValueError("draft was generated for a different Minecraft version or server software")
+    except (OSError, json.JSONDecodeError, ValueError, AttributeError) as exc:
+        raise SystemExit(f"Could not read plugin update draft {plan_path}: {exc}")
+    items = {item["name"]: item for item in load_manifest(manifest)}
+    for update in plan["updates"]:
+        name, relative = update.get("name"), update.get("file")
+        item = items.get(name)
+        if not item or item.get("file") != relative or item.get("installed_version", "unknown") != update.get("installed"):
+            raise SystemExit(f"Plugin manifest changed since the draft was created: {name}")
+        url = update.get("url", "")
+        if not isinstance(url, str) or urllib.parse.urlparse(url).scheme != "https":
+            raise SystemExit(f"Unsafe download URL in plugin update draft: {name}")
+        target = (directory / relative).resolve()
+        if directory.resolve() not in target.parents:
+            raise SystemExit(f"Plugin target escapes server directory: {name}")
+    return plan, items
+
+
+def apply_update_plan(directory: Path, manifest: Path, plan_path: Path, minecraft_version: str, software: str) -> list[dict]:
+    plan, items = validate_update_plan(directory, manifest, plan_path, minecraft_version, software)
+    for update in plan["updates"]:
+        target = (directory / update["file"]).resolve()
+        item = items[update["name"]]
+        target.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile(dir=target.parent, suffix=".download", delete=False) as temporary:
+            temporary_path = Path(temporary.name)
+        try:
+            download(update["url"], temporary_path)
+            temporary_path.replace(target)
+        finally:
+            temporary_path.unlink(missing_ok=True)
+        item["installed_version"] = update["available"]
+    manifest.write_text(json.dumps({"plugins": list(items.values())}, indent=2) + "\n")
+    return plan["updates"]
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("command", choices=("check", "update", "discover"))
+    parser.add_argument("command", choices=("check", "update", "discover", "draft", "apply"))
     parser.add_argument("directory", type=Path)
     parser.add_argument("manifest", type=Path)
     parser.add_argument("minecraft_version")
     parser.add_argument("software")
+    parser.add_argument("output", type=Path, nargs="?")
     args = parser.parse_args()
     if args.command == "discover":
         entries = discover_manifest(args.directory, args.manifest)
         print(json.dumps(entries))
+        return 0
+    if args.command == "draft":
+        if args.output is None:
+            raise SystemExit("draft command requires an output path")
+        plan = create_update_plan(args.directory, args.manifest, args.minecraft_version, args.software, args.output)
+        print(json.dumps(plan))
+        return 0
+    if args.command == "apply":
+        if args.output is None:
+            raise SystemExit("apply command requires a draft path")
+        print(json.dumps(apply_update_plan(args.directory, args.manifest, args.output, args.minecraft_version, args.software)))
         return 0
     updates = inspect_plugins(args.directory, args.manifest, args.minecraft_version, args.software)
     if args.command == "check":

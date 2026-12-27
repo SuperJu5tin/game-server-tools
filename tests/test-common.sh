@@ -131,6 +131,51 @@ check_backup_helper() {
     ! tar -tzf "$backup/files-before-update.tgz" | grep -q '^\./world/'
 }
 
+check_update_stop_restart_if_active() {
+    local dir="$TMP/update-active"
+    mkdir -p "$dir/bin"
+    cat > "$dir/bin/systemctl" <<'EOF'
+#!/usr/bin/env bash
+[[ "$1" == is-active ]] && { echo active; exit 0; }
+exit 0
+EOF
+    cat > "$dir/bin/sudo" <<EOF
+#!/usr/bin/env bash
+echo "sudo \$*" >> "$dir/events"
+exit 0
+EOF
+    chmod +x "$dir/bin/systemctl" "$dir/bin/sudo"
+    PATH="$dir/bin:$PATH"
+    UPDATE_RESTART_SERVICE=""
+    UPDATE_WAS_ACTIVE=false
+    begin_server_update sample.service
+    [[ "$UPDATE_RESTART_SERVICE" == sample.service && "$UPDATE_WAS_ACTIVE" == true ]] || return 1
+    finish_server_update
+    [[ "$(cat "$dir/events")" == $'sudo systemctl stop sample.service\nsudo systemctl start sample.service' ]]
+}
+
+check_update_stays_stopped_if_inactive() {
+    local dir="$TMP/update-inactive"
+    mkdir -p "$dir/bin"
+    cat > "$dir/bin/systemctl" <<'EOF'
+#!/usr/bin/env bash
+[[ "$1" == is-active ]] && { echo inactive; exit 3; }
+exit 0
+EOF
+    cat > "$dir/bin/sudo" <<EOF
+#!/usr/bin/env bash
+echo "sudo \$*" >> "$dir/events"
+exit 0
+EOF
+    chmod +x "$dir/bin/systemctl" "$dir/bin/sudo"
+    PATH="$dir/bin:$PATH"
+    UPDATE_RESTART_SERVICE=""
+    UPDATE_WAS_ACTIVE=false
+    begin_server_update sample.service
+    finish_server_update
+    [[ "$(cat "$dir/events")" == 'sudo systemctl stop sample.service' ]]
+}
+
 check 'slugify' check_slugify
 check 'Minecraft update choice keeps current version' check_minecraft_update_choices
 check 'Minecraft update choice accepts specific version' check_minecraft_specific_version
@@ -141,6 +186,8 @@ check 'Fabric discovery' check_discovery_fabric
 check 'Forge discovery' check_discovery_forge
 check 'Terraria discovery' check_discovery_steam
 check 'backup helper' check_backup_helper
+check 'updates stop and restart previously active service' check_update_stop_restart_if_active
+check 'updates do not start previously inactive service' check_update_stays_stopped_if_inactive
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 (( fail == 0 ))
