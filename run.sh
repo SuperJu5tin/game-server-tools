@@ -69,7 +69,10 @@ while true; do
                 echo "mcrcon is available only for Minecraft servers."
                 continue
             fi
-            command -v mcrcon >/dev/null 2>&1 || { echo "mcrcon is not installed or not in PATH."; continue; }
+            if ! command -v mcrcon >/dev/null 2>&1; then
+                print_mcrcon_install_instructions
+                continue
+            fi
             server_dir="$(systemctl show -p WorkingDirectory --value "$service" 2>/dev/null)"
             [[ -n "$server_dir" && -f "$server_dir/server.properties" ]] || { echo "Could not locate this server's server.properties."; continue; }
             rcon_port="$(sed -n 's/^rcon\.port=//p' "$server_dir/server.properties" | tail -n1)"

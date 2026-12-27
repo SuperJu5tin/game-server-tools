@@ -36,7 +36,24 @@ sudo apt update
 sudo apt install curl python3 openjdk-21-jre-headless
 ```
 
-For Minecraft RCON access, install `mcrcon` and ensure it is available in `PATH`.
+For Minecraft RCON access, select **Open mcrcon** in `run.sh`. If it is missing, the manager prints installation instructions. You can install the packaged version on Ubuntu/Debian:
+
+```bash
+sudo apt update
+sudo apt install mcrcon
+```
+
+If your distribution does not package it, build the official client from source:
+
+```bash
+sudo apt update
+sudo apt install git build-essential
+git clone https://github.com/Tiiffi/mcrcon.git /tmp/mcrcon
+make -C /tmp/mcrcon
+sudo install -m 0755 /tmp/mcrcon/mcrcon /usr/local/bin/mcrcon
+rm -rf /tmp/mcrcon
+mcrcon -v
+```
 
 Minecraft Java requirements vary by Minecraft release. Use the Java version required by the specific Minecraft release; newer versions may require a newer JRE.
 

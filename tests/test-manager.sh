@@ -41,3 +41,9 @@ assert metadata["rcon_enabled"] is True
 PY
 
 echo 'ok - manager metadata discovery action'
+
+# The missing-client path must explain how to install mcrcon.
+printf '1\n8\nq\n' | PATH="$TMP/bin:/usr/bin:/bin" SERVER_DIR="$SERVER_DIR" bash "$ROOT/run.sh" >"$TMP/mcrcon-output"
+grep -q 'sudo apt install mcrcon' "$TMP/mcrcon-output"
+grep -q 'github.com/Tiiffi/mcrcon' "$TMP/mcrcon-output"
+echo 'ok - mcrcon installation instructions'

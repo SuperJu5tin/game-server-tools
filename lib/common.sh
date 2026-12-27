@@ -16,6 +16,29 @@ require_command() {
     command -v "$1" >/dev/null 2>&1 || die "Required command not found: $1"
 }
 
+print_mcrcon_install_instructions() {
+    cat <<'EOF'
+
+mcrcon is not installed or is not available in PATH.
+
+On Ubuntu/Debian, try the distro package first:
+  sudo apt update
+  sudo apt install mcrcon
+
+If your distribution does not provide mcrcon, build the official client from source:
+  sudo apt update
+  sudo apt install git build-essential
+  git clone https://github.com/Tiiffi/mcrcon.git /tmp/mcrcon
+  make -C /tmp/mcrcon
+  sudo install -m 0755 /tmp/mcrcon/mcrcon /usr/local/bin/mcrcon
+  rm -rf /tmp/mcrcon
+
+Then verify it is available:
+  mcrcon -v
+
+EOF
+}
+
 save_server_metadata() {
     # Arguments: server directory, JSON object string or no object to merge stdin.
     local server_dir="$1"
