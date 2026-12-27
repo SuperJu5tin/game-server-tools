@@ -114,6 +114,8 @@ check_backup_helper() {
     local backup
     backup="$(backup_server_files "$dir" test)"
     [[ -f "$backup/files-before-update.tgz" ]]
+    tar -tzf "$backup/files-before-update.tgz" >/dev/null
+    ! tar -tzf "$backup/files-before-update.tgz" | grep -q '^\./world/'
 }
 
 check 'slugify' check_slugify

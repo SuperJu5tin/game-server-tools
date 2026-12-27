@@ -122,9 +122,7 @@ PY
                 [[ "$(systemctl is-active "$service" 2>/dev/null || true)" == "active" ]] && was_active=true
                 [[ "$was_active" == true ]] && sudo systemctl stop "$service"
 
-                backup_dir="$server_dir/backups/update-$(date +%Y%m%d-%H%M%S)"
-                mkdir -p "$backup_dir"
-                tar -czf "$backup_dir/files-before-update.tgz" -C "$server_dir" --exclude=backups --exclude=world* --exclude="*.log" --exclude=logs .
+                backup_dir="$(backup_server_files "$server_dir" update)"
 
                 # Install into a staging directory so a failed download cannot partially
                 # overwrite the live server.  The install script writes launcher files
@@ -178,9 +176,7 @@ PY
                 was_active=false
                 [[ "$(systemctl is-active "$service" 2>/dev/null || true)" == "active" ]] && was_active=true
                 [[ "$was_active" == true ]] && sudo systemctl stop "$service"
-                backup_dir="$server_dir/backups/update-$(date +%Y%m%d-%H%M%S)"
-                mkdir -p "$backup_dir"
-                tar -czf "$backup_dir/files-before-update.tgz" -C "$server_dir" --exclude=backups .
+                backup_dir="$(backup_server_files "$server_dir" update)"
                 if steamcmd +force_install_dir "$server_dir" +login anonymous +app_update "$app_id" validate +quit; then
                     python3 - "$server_dir/server.json" "$service" "$server_dir" <<'PY'
 import json, pathlib, sys
