@@ -23,7 +23,7 @@ During Minecraft setup you can configure:
 
 RCON is enabled automatically. The password is stored in `server.properties` and `server.json`; restrict filesystem access because both contain the credential.
 
-The manager saves server details in `<server-directory>/server.json`. If metadata is missing or stale, use **Discover/regenerate server metadata** in `run.sh`; discovery reads systemd's working directory, `server.properties`, and known launcher/jar filenames to rebuild or merge the saved details.
+The manager records the selected Minecraft implementation in both `server.json` and a small `.server-software` marker in the instance directory. During recovery, discovery prefers existing metadata, then the marker file, then the implementation embedded in the systemd service name, and finally launcher filenames. This keeps Paper, Purpur, and Vanilla distinguishable even when their launcher is named `server.jar`.
 
 Minecraft update checks compare the saved installed Minecraft release with a requested or latest release. Choose **Update to latest Minecraft release** for a normal release update, **Keep Minecraft version and update server software** to refresh Purpur/Paper/Forge/Fabric while staying on the same Minecraft release, or **Install a specific Minecraft version** to pin or downgrade. Updates are staged before replacing the live launcher/jar where possible. Terraria and tModLoader updates use SteamCMD. Before each software update, the manager creates `backups/update-<timestamp>/files-before-update.tgz` with gzip compression. World directories and log files are excluded from these update snapshots to reduce disk usage; maintain separate world backups for recovery.
 

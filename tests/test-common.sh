@@ -70,6 +70,19 @@ assert x["rcon_enabled"] is True
 PY
 }
 
+check_discovery_purpur_from_service_name() {
+    local dir="$TMP/minecraft-purpur-recovery"
+    mkdir -p "$dir"
+    touch "$dir/server.jar"
+    metadata_discover 'gameserver-minecraft-purpur-recovery' "$dir"
+    python3 - "$dir/server.json" "$dir/.server-software" <<'PY'
+import json, sys
+metadata = json.load(open(sys.argv[1]))
+assert metadata["software"] == "purpur"
+assert open(sys.argv[2]).read().strip() == "purpur"
+PY
+}
+
 check_discovery_fabric() {
     local dir="$TMP/minecraft-fabric"
     mkdir -p "$dir"
@@ -123,6 +136,7 @@ check 'Minecraft update choice keeps current version' check_minecraft_update_cho
 check 'Minecraft update choice accepts specific version' check_minecraft_specific_version
 check 'metadata merge' check_metadata_merge
 check 'Vanilla discovery' check_discovery_vanilla
+check 'Purpur discovery from service name' check_discovery_purpur_from_service_name
 check 'Fabric discovery' check_discovery_fabric
 check 'Forge discovery' check_discovery_forge
 check 'Terraria discovery' check_discovery_steam

@@ -35,7 +35,7 @@ python3 - "$SERVER_DIR/server.json" <<'PY'
 import json, sys
 metadata = json.loads(open(sys.argv[1]).read())
 assert metadata["game"] == "minecraft"
-assert metadata["software"] == "vanilla"
+assert metadata["software"] == "purpur"
 assert metadata["server_port"] == 25570
 assert metadata["rcon_enabled"] is True
 PY

@@ -117,6 +117,7 @@ fi
 RUNEOF
 sed -i "s/__MC_TYPE__/$MC_TYPE/g" "$SERVER_DIR/run.sh"
 chmod +x "$SERVER_DIR/run.sh"
+printf '%s\n' "$MC_TYPE" > "$SERVER_DIR/.server-software"
 
 save_server_metadata "$SERVER_DIR" "$(python3 - "$MC_TYPE" "$MC_VERSION" "$RESOLVED_MC_VERSION" "$MC_PORT" "$RCON_PORT" "$RCON_PASSWORD" "$DIFFICULTY" "$SERVICE_NAME" "$SERVER_DIR" <<'PY'
 import json, sys
@@ -132,6 +133,7 @@ print(json.dumps({
     "difficulty": sys.argv[7],
     "service": sys.argv[8],
     "working_directory": sys.argv[9],
+    "software_marker": ".server-software",
     "updated_at": datetime.now(timezone.utc).isoformat()
 }))
 PY
