@@ -12,7 +12,24 @@ chmod +x new-server.sh run.sh games/*/*.sh
 ./new-server.sh
 ```
 
-Run `./run.sh` to manage installed servers. Selecting a Minecraft server provides an **Open mcrcon** action, which reads the RCON settings from `server.properties`.
+Run `./run.sh` to manage installed servers. Select a server to start, stop, inspect logs, update server software, manage Paper/Purpur plugins, discover plugins, or view SFTP connection details.
+
+The server action menu is:
+
+1. Start
+2. Stop
+3. Restart
+4. Status
+5. Live logs
+6. Enable on boot
+7. Disable on boot
+8. Open mcrcon (Minecraft only)
+9. Check/update server software
+10. Show saved server info
+11. Discover/regenerate server metadata
+12. Check/update plugins (Paper/Purpur)
+13. Discover plugins / create manifest draft
+14. Show SFTP connection details
 
 During Minecraft setup you can configure:
 
