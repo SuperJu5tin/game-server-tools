@@ -54,9 +54,10 @@ while true; do
     echo "10) Show saved server info"
     echo "11) Discover/regenerate server metadata"
     echo "12) Check/update plugins"
-    echo "13) Show SFTP connection details"
-    echo "14) Back"
-    read -rp "Action [1-14]: " action
+    echo "13) Discover plugins / create manifest draft"
+    echo "14) Show SFTP connection details"
+    echo "15) Back"
+    read -rp "Action [1-15]: " action
 
     case "$action" in
         1) sudo systemctl start "$service" ;;
@@ -259,6 +260,20 @@ PY
             ;;
         13)
             server_dir="$(systemctl show -p WorkingDirectory --value "$service" 2>/dev/null)"
+            [[ -n "$server_dir" && -d "$server_dir" ]] || { echo "Could not locate this server's working directory."; continue; }
+            software="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("software",""))' "$server_dir/server.json" 2>/dev/null || true)"
+            [[ "$software" =~ ^(paper|purpur)$ ]] || { echo "Plugin discovery currently targets Paper and Purpur servers."; continue; }
+            draft="$server_dir/plugins.discovery.json"
+            if python3 "$SCRIPT_DIR/lib/plugin-manager.py" discover "$server_dir" "$draft" "" "$software" >"$server_dir/.plugin-discovery-output"; then
+                count="$(python3 -c 'import json,sys; print(len(json.load(open(sys.argv[1])).get("plugins", [])))' "$draft")"
+                echo "Discovered $count plugin JAR(s). Draft written to: $draft"
+                echo "Review the draft, add provider/project values for plugins you want updated, then copy it to plugins.json."
+            else
+                echo "Plugin discovery failed."
+            fi
+            ;;
+        14)
+            server_dir="$(systemctl show -p WorkingDirectory --value "$service" 2>/dev/null)"
             service_user="$(systemctl show -p User --value "$service" 2>/dev/null)"
             service_user="${service_user:-$USER}"
             ssh_port="${SSH_PORT:-22}"
@@ -276,7 +291,7 @@ PY
             printf '\nUse these details in FileZilla or your desktop file manager.\n'
             printf 'This manager cannot open a window on your local computer when run over SSH.\n'
             ;;
-        14) continue ;;
+        15) continue ;;
         *) echo "Invalid action." ;;
     esac
 done

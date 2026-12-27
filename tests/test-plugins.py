@@ -28,6 +28,12 @@ with tempfile.TemporaryDirectory() as temporary:
     plugin_manager.latest = lambda item, minecraft_version, software: ("1.1.0", "https://example.invalid/plugin.jar")
     plugin_manager.download = lambda url, destination: destination.write_bytes(b"new plugin")
 
+    discovered = directory / "plugins.discovery.json"
+    plugin_manager.discover_manifest(directory, discovered)
+    discovered_plugins = json.loads(discovered.read_text())["plugins"]
+    assert len(discovered_plugins) == 1
+    assert discovered_plugins[0]["name"] == "Example"
+
     sys.argv = ["plugin-manager.py", "check", str(directory), str(manifest), "1.21.4", "paper"]
     assert plugin_manager.main() == 0
 

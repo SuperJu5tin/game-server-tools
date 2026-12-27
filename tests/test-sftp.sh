@@ -23,7 +23,7 @@ esac
 EOF
 chmod +x "$TMP/bin/systemctl"
 
-printf '1\n13\nq\n' | PATH="$TMP/bin:$PATH" SERVER_DIR="$SERVER_DIR" SSH_HOST='game.example.test' SSH_PORT=2222 bash "$ROOT/run.sh" >"$TMP/output" 2>&1 || true
+printf '1\n14\nq\n' | PATH="$TMP/bin:$PATH" SERVER_DIR="$SERVER_DIR" SSH_HOST='game.example.test' SSH_PORT=2222 bash "$ROOT/run.sh" >"$TMP/output" 2>&1 || true
 grep -q 'Username:    minecraft' "$TMP/output"
 grep -q "Port:        2222" "$TMP/output"
 grep -q 'Remote path:' "$TMP/output"

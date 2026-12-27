@@ -47,6 +47,69 @@ def load_manifest(path: Path) -> list[dict]:
     return result
 
 
+def read_zip_text(archive: Path, member: str) -> str:
+    import zipfile
+    try:
+        with zipfile.ZipFile(archive) as zipped:
+            return zipped.read(member).decode("utf-8", errors="replace")
+    except (KeyError, OSError, zipfile.BadZipFile):
+        return ""
+
+
+def discover_metadata(archive: Path) -> dict:
+    import re
+    import zipfile
+
+    try:
+        with zipfile.ZipFile(archive) as zipped:
+            names = set(zipped.namelist())
+            if "plugin.yml" in names:
+                text = zipped.read("plugin.yml").decode("utf-8", errors="replace")
+                values = {}
+                for key in ("name", "version", "main", "description"):
+                    match = re.search(rf"(?m)^{key}:\\s*['\"]?([^'\"#\\n]+)", text)
+                    if match:
+                        values[key] = match.group(1).strip()
+                return {"type": "plugin", "format": "bukkit", **values}
+            if "paper-plugin.yml" in names:
+                text = zipped.read("paper-plugin.yml").decode("utf-8", errors="replace")
+                values = {}
+                for key in ("name", "version", "main", "description"):
+                    match = re.search(rf"(?m)^{key}:\\s*['\"]?([^'\"#\\n]+)", text)
+                    if match:
+                        values[key] = match.group(1).strip()
+                return {"type": "plugin", "format": "paper", **values}
+            for member in ("fabric.mod.json",):
+                if member in names:
+                    data = json.loads(zipped.read(member).decode("utf-8", errors="replace"))
+                    return {"type": "mod", "format": "fabric", "name": data.get("name", data.get("id", "")), "id": data.get("id", ""), "version": str(data.get("version", ""))}
+            for member in ("META-INF/mods.toml", "META-INF/neoforge.mods.toml"):
+                if member in names:
+                    text = zipped.read(member).decode("utf-8", errors="replace")
+                    mod_id = re.search(r'modId="([^"]+)"', text)
+                    display = re.search(r'displayName="([^"]+)"', text)
+                    version = re.search(r'version="([^"]+)"', text)
+                    return {"type": "mod", "format": "forge", "name": display.group(1) if display else (mod_id.group(1) if mod_id else archive.stem), "id": mod_id.group(1) if mod_id else "", "version": version.group(1) if version else ""}
+    except (OSError, zipfile.BadZipFile, json.JSONDecodeError):
+        pass
+    return {"type": "unknown", "name": archive.stem, "version": ""}
+
+
+def discover_plugins(directory: Path) -> list[dict]:
+    plugin_dir = directory / "plugins"
+    files = sorted(plugin_dir.glob("*.jar")) if plugin_dir.is_dir() else []
+    discovered = []
+    for archive in files:
+        metadata = discover_metadata(archive)
+        name = metadata.get("name") or archive.stem
+        discovered.append({"name": name, "provider": "manual", "project": "", "file": str(archive.relative_to(directory)), "installed_version": metadata.get("version", ""), "match_confidence": "none", "metadata": metadata})
+    return discovered
+
+
+def discover_manifest(directory: Path, output: Path) -> list[dict]:
+    entries = discover_plugins(directory)
+    output.write_text(json.dumps({"plugins": entries}, indent=2) + "\n")
+    return entries
 def modrinth_latest(item: dict, minecraft_version: str, software: str) -> tuple[str, str]:
     loaders = item.get("loaders") or ([software] if software in {"paper", "purpur", "fabric", "forge"} else [])
     query = {"game_versions": json.dumps([minecraft_version])}
@@ -100,12 +163,16 @@ def inspect_plugins(directory: Path, manifest: Path, minecraft_version: str, sof
 
 def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("command", choices=("check", "update"))
+    parser.add_argument("command", choices=("check", "update", "discover"))
     parser.add_argument("directory", type=Path)
     parser.add_argument("manifest", type=Path)
     parser.add_argument("minecraft_version")
     parser.add_argument("software")
     args = parser.parse_args()
+    if args.command == "discover":
+        entries = discover_manifest(args.directory, args.manifest)
+        print(json.dumps(entries))
+        return 0
     updates = inspect_plugins(args.directory, args.manifest, args.minecraft_version, args.software)
     if args.command == "check":
         print(json.dumps([
