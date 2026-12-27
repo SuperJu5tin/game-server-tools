@@ -25,7 +25,7 @@ RCON is enabled automatically. The password is stored in `server.properties` and
 
 The manager saves server details in `<server-directory>/server.json`. If metadata is missing or stale, use **Discover/regenerate server metadata** in `run.sh`; discovery reads systemd's working directory, `server.properties`, and known launcher/jar filenames to rebuild or merge the saved details.
 
-Minecraft update checks compare the saved installed Minecraft release with a requested or latest release. Updates are staged before replacing the live launcher/jar where possible. Terraria and tModLoader updates use SteamCMD. Before an update, the manager creates a backup under `<server-directory>/backups/update-<timestamp>/`.
+Minecraft update checks compare the saved installed Minecraft release with a requested or latest release. Choose **Update to latest Minecraft release** for a normal release update, **Keep Minecraft version and update server software** to refresh Purpur/Paper/Forge/Fabric while staying on the same Minecraft release, or **Install a specific Minecraft version** to pin or downgrade. Updates are staged before replacing the live launcher/jar where possible. Terraria and tModLoader updates use SteamCMD. Before an update, the manager creates a backup under `<server-directory>/backups/update-<timestamp>/`.
 
 ## Requirements
 

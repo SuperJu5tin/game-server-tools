@@ -98,27 +98,24 @@ while true; do
 
             if [[ "$game" == "minecraft" ]]; then
                 export SERVER_DIR="$server_dir" MC_TYPE="$software"
-                read -rp "Minecraft version [latest]: " mc_version
-                mc_version="${mc_version:-latest}"
-
-                if [[ "$mc_version" == "latest" ]]; then
-                    resolved="$(python3 - "$server_dir" "$software" "$mc_version" <<'PY'
-import json, pathlib, sys, urllib.request
-directory, kind, requested = sys.argv[1], sys.argv[2], sys.argv[3]
+                saved="$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d.get("installed_version", d.get("requested_version","unknown")))' "$server_dir/server.json")"
+                latest="$(python3 - <<'PY'
+import json, urllib.request
 url = "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json"
-req = urllib.request.Request(url, headers={"User-Agent": "HomeGameServerSetup/1.0"})
-with urllib.request.urlopen(req, timeout=30) as response:
-    manifest = json.load(response)
-print(manifest["latest"]["release"])
+request = urllib.request.Request(url, headers={"User-Agent": "HomeGameServerSetup/1.0"})
+with urllib.request.urlopen(request, timeout=30) as response:
+    print(json.load(response)["latest"]["release"])
 PY
 )"
-                else
-                    resolved="$mc_version"
-                fi
 
-                saved="$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d.get("installed_version", d.get("requested_version","latest")))' "$server_dir/server.json")"
-                printf 'Saved: %s | Latest/requested: %s\n' "$saved" "$resolved"
-                read -rp "Download and update? [y/N]: " confirm
+                if ! select_minecraft_update_version "$saved" "$latest"; then
+                    continue
+                fi
+                mc_version="$UPDATE_REQUESTED"
+                resolved="$UPDATE_VERSION"
+
+                printf 'Selected Minecraft version: %s\n' "$resolved"
+                read -rp "Download and update $software? [y/N]: " confirm
                 [[ "${confirm,,}" == "y" ]] || continue
 
                 was_active=false

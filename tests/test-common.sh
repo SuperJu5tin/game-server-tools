@@ -22,6 +22,16 @@ check_slugify() {
     [[ "$(slugify 'My Survival!' )" == "my-survival" ]]
 }
 
+check_minecraft_update_choices() {
+    select_minecraft_update_version '1.21.4' '1.21.11' <<< '2' >/dev/null
+    [[ "$UPDATE_VERSION" == "1.21.4" && "$UPDATE_REQUESTED" == "1.21.4" ]]
+}
+
+check_minecraft_specific_version() {
+    select_minecraft_update_version '1.21.4' '1.21.11' <<< $'3\n1.20.1' >/dev/null
+    [[ "$UPDATE_VERSION" == "1.20.1" && "$UPDATE_REQUESTED" == "1.20.1" ]]
+}
+
 check_metadata_merge() {
     local dir="$TMP/merge"
     mkdir -p "$dir"
@@ -107,6 +117,8 @@ check_backup_helper() {
 }
 
 check 'slugify' check_slugify
+check 'Minecraft update choice keeps current version' check_minecraft_update_choices
+check 'Minecraft update choice accepts specific version' check_minecraft_specific_version
 check 'metadata merge' check_metadata_merge
 check 'Vanilla discovery' check_discovery_vanilla
 check 'Fabric discovery' check_discovery_fabric

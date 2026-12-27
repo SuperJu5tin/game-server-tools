@@ -39,6 +39,48 @@ Then verify it is available:
 EOF
 }
 
+select_minecraft_update_version() {
+    # Sets UPDATE_VERSION and UPDATE_REQUESTED. Returns 1 for cancellation.
+    local current="$1"
+    local latest="$2"
+    local choice specific
+
+    printf '\nInstalled Minecraft version: %s\n' "$current"
+    printf 'Latest Minecraft release:    %s\n\n' "$latest"
+    echo '1) Update to latest Minecraft release'
+    echo '2) Keep Minecraft version and update server software'
+    echo '3) Install a specific Minecraft version'
+    echo '4) Cancel'
+    read -rp 'Update choice [1-4]: ' choice
+
+    case "$choice" in
+        1)
+            UPDATE_VERSION="$latest"
+            UPDATE_REQUESTED="latest"
+            ;;
+        2)
+            if [[ ! "$current" =~ ^[0-9]+(\.[0-9]+){1,2}$ ]]; then
+                echo "The current Minecraft version is not known. Choose option 1 or 3."
+                return 1
+            fi
+            UPDATE_VERSION="$current"
+            UPDATE_REQUESTED="$current"
+            ;;
+        3)
+            read -rp 'Minecraft version (for example 1.21.4): ' specific
+            [[ "$specific" =~ ^[0-9]+(\.[0-9]+){1,2}$ ]] || {
+                echo "Use a release version such as 1.21.4."
+                return 1
+            }
+            UPDATE_VERSION="$specific"
+            UPDATE_REQUESTED="$specific"
+            ;;
+        4|*)
+            return 1
+            ;;
+    esac
+}
+
 save_server_metadata() {
     # Arguments: server directory, JSON object string or no object to merge stdin.
     local server_dir="$1"
