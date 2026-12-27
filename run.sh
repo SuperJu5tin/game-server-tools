@@ -23,6 +23,64 @@ if (( ${#SERVICES[@]} == 0 )); then
     exit 0
 fi
 
+plugin_update_flow() {
+    local server_dir="$1" service="$2" software="$3"
+    local manifest="$server_dir/plugins.json" discovery="$server_dir/plugins.discovery.json"
+    local minecraft_version draft_output draft_json
+
+    if [[ ! -f "$server_dir/server.json" ]]; then
+        metadata_discover "$service" "$server_dir"
+    fi
+    if [[ ! -f "$manifest" ]]; then
+        if python3 "$SCRIPT_DIR/lib/plugin-manager.py" discover "$server_dir" "$discovery" "" "$software" >/dev/null; then
+            echo "No plugins.json manifest exists. Discovered plugin inventory draft: $discovery"
+            python3 -m json.tool "$discovery"
+            echo "Review the draft, fill in provider/project values for plugins to manage, then save it as $manifest."
+        else
+            echo "Plugin discovery failed."
+        fi
+        return 0
+    fi
+
+    minecraft_version="$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d.get("installed_version", ""))' "$server_dir/server.json")"
+    [[ "$minecraft_version" =~ ^[0-9]+(\.[0-9]+){1,2}$ ]] || { echo "Installed Minecraft version is unknown; metadata discovery could not determine it."; return 1; }
+    draft_output="$server_dir/plugins.update-draft.json"
+    if ! draft_json="$(python3 "$SCRIPT_DIR/lib/plugin-manager.py" draft "$server_dir" "$manifest" "$minecraft_version" "$software" "$draft_output")"; then
+        echo "$draft_json"
+        return 1
+    fi
+    echo "Plugin update draft (Minecraft $minecraft_version, $software): $draft_output"
+    python3 - "$draft_output" <<'PY'
+import json, sys
+plan = json.load(open(sys.argv[1]))
+if not plan["updates"]:
+    print("  No compatible plugin updates found.")
+for plugin in plan["updates"]:
+    print(f"  {plugin['name']}: {plugin['installed']} -> {plugin['available']} ({plugin['file']})")
+PY
+    if [[ "$(python3 -c 'import json,sys; print(len(json.load(open(sys.argv[1]))["updates"]))' "$draft_output")" == 0 ]]; then
+        return 0
+    fi
+    read -rp "Apply the reviewed plugin update draft? [y/N]: " confirm
+    [[ "${confirm,,}" == "y" ]] || { echo "Plugin update draft kept for review; no plugins changed."; return 0; }
+    if [[ "${UPDATE_RESTART_SERVICE:-}" != "$service" ]]; then
+        begin_server_update "$service" || { echo "Could not stop $service; plugin update cancelled."; return 1; }
+        local owns_restart=true
+    else
+        local owns_restart=false
+    fi
+    local plugin_backup
+    plugin_backup="$(backup_server_files "$server_dir" plugins)"
+    if python3 "$SCRIPT_DIR/lib/plugin-manager.py" apply "$server_dir" "$manifest" "$minecraft_version" "$software" "$draft_output"; then
+        echo "Plugin updates installed. Backup: $plugin_backup"
+    else
+        echo "Plugin update failed. Backup: $plugin_backup"
+        if [[ "$owns_restart" == true ]]; then finish_server_update; fi
+        return 1
+    fi
+    if [[ "$owns_restart" == true ]]; then finish_server_update; fi
+}
+
 while true; do
     printf '\n=== Game Server Manager ===\n'
     for i in "${!SERVICES[@]}"; do
@@ -50,7 +108,7 @@ while true; do
     echo "6) Enable on boot"
     echo "7) Disable on boot"
     echo "8) Open mcrcon"
-    echo "9) Check/update server software"
+    echo "9) Update server software (auto-discover first)"
     echo "10) Show saved server info"
     echo "11) Discover/regenerate server metadata"
     echo "12) Check/update plugins"
@@ -90,16 +148,18 @@ while true; do
             ;;
         9)
             server_dir="$(systemctl show -p WorkingDirectory --value "$service" 2>/dev/null)"
-            if [[ -n "$server_dir" && ! -f "$server_dir/server.json" ]]; then
-                echo "Metadata missing; discovering server information automatically..."
+            if [[ -n "$server_dir" && -d "$server_dir" ]]; then
                 metadata_discover "$service" "$server_dir"
+                echo "Metadata refreshed from the installed server before update."
             fi
-            [[ -n "$server_dir" && -f "$server_dir/server.json" ]] || { echo "No saved server metadata found."; continue; }
-
+            if [[ -z "$server_dir" || ! -d "$server_dir" ]]; then
+                echo "Could not locate this server's working directory."
+                continue
+            fi
             game="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("game",""))' "$server_dir/server.json")"
             software="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("software",""))' "$server_dir/server.json")"
-
             if [[ "$game" == "minecraft" ]]; then
+                echo "The server will be stopped before updating and restarted afterward (if it was running)."
                 export SERVER_DIR="$server_dir" MC_TYPE="$software"
                 saved="$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d.get("installed_version", d.get("requested_version","unknown")))' "$server_dir/server.json")"
                 latest="$(python3 - <<'PY'
@@ -121,9 +181,10 @@ PY
                 read -rp "Download and update $software? [y/N]: " confirm
                 [[ "${confirm,,}" == "y" ]] || continue
 
-                was_active=false
-                [[ "$(systemctl is-active "$service" 2>/dev/null || true)" == "active" ]] && was_active=true
-                [[ "$was_active" == true ]] && sudo systemctl stop "$service"
+                if ! begin_server_update "$service"; then
+                    echo "Could not stop $service; update cancelled."
+                    continue
+                fi
 
                 backup_dir="$(backup_server_files "$server_dir" update)"
 
@@ -139,14 +200,19 @@ PY
                     elif [[ "$software" == "fabric" ]]; then
                         install -m 0644 "$stage_dir/fabric-server-launch.jar" "$server_dir/fabric-server-launch.jar"
                     elif [[ "$software" == "forge" ]]; then
-                        [[ -f "$stage_dir/run-forge.sh" ]] || { rm -rf "$stage_dir"; echo "Forge update did not produce run-forge.sh."; [[ "$was_active" == true ]] && sudo systemctl start "$service"; continue; }
+                        if [[ ! -f "$stage_dir/run-forge.sh" ]]; then
+                            rm -rf "$stage_dir"
+                            echo "Forge update did not produce run-forge.sh."
+                            finish_server_update
+                            continue
+                        fi
                         cp -a "$stage_dir/run-forge.sh" "$server_dir/run-forge.sh"
                         cp -a "$stage_dir/libraries" "$server_dir/" 2>/dev/null || true
                         cp -a "$stage_dir/forge-"*.jar "$server_dir/" 2>/dev/null || true
                     else
                         rm -rf "$stage_dir"
                         echo "Unsupported Minecraft software type: $software"
-                        [[ "$was_active" == true ]] && sudo systemctl start "$service"
+                        finish_server_update
                         continue
                     fi
 
@@ -164,11 +230,18 @@ path.write_text(json.dumps(data, indent=2) + "\n")
 PY
                     rm -rf "$stage_dir"
                     echo "Minecraft updated to $resolved. Backup: $backup_dir"
-                    [[ "$was_active" == true ]] && sudo systemctl start "$service"
+                    if [[ "$mc_version" != "$saved" && "$software" =~ ^(paper|purpur)$ ]]; then
+                        echo "Minecraft version changed; check plugins against $resolved before allowing players to join."
+                        read -rp "Draft compatible plugin updates now? [y/N]: " plugin_confirm
+                        if [[ "${plugin_confirm,,}" == "y" ]]; then
+                            plugin_update_flow "$server_dir" "$service" "$software" || true
+                        fi
+                    fi
+                    finish_server_update
                 else
                     rm -rf "$stage_dir"
                     echo "Minecraft update failed; live server files were not changed. Backup: $backup_dir"
-                    [[ "$was_active" == true ]] && sudo systemctl start "$service"
+                    finish_server_update
                 fi
 
             elif [[ "$game" == terraria || "$game" == tmodloader ]]; then
@@ -176,9 +249,10 @@ PY
                 command -v steamcmd >/dev/null 2>&1 || { echo "steamcmd is not installed or not in PATH."; continue; }
                 read -rp "Update $game with SteamCMD? [y/N]: " confirm
                 [[ "${confirm,,}" == "y" ]] || continue
-                was_active=false
-                [[ "$(systemctl is-active "$service" 2>/dev/null || true)" == "active" ]] && was_active=true
-                [[ "$was_active" == true ]] && sudo systemctl stop "$service"
+                if ! begin_server_update "$service"; then
+                    echo "Could not stop $service; update cancelled."
+                    continue
+                fi
                 backup_dir="$(backup_server_files "$server_dir" update)"
                 if steamcmd +force_install_dir "$server_dir" +login anonymous +app_update "$app_id" validate +quit; then
                     python3 - "$server_dir/server.json" "$service" "$server_dir" <<'PY'
@@ -195,7 +269,7 @@ PY
                 else
                     echo "SteamCMD update failed for $game. Backup: $backup_dir"
                 fi
-                [[ "$was_active" == true ]] && sudo systemctl start "$service"
+                    finish_server_update
             else
                 echo "Saved metadata does not identify a supported update type."
             fi
@@ -223,40 +297,7 @@ PY
             game="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("game",""))' "$server_dir/server.json")"
             software="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("software",""))' "$server_dir/server.json")"
             [[ "$game" == "minecraft" && "$software" =~ ^(paper|purpur)$ ]] || { echo "Plugin updates currently support Paper and Purpur Minecraft servers only."; continue; }
-            manifest="$server_dir/plugins.json"
-            if [[ ! -f "$manifest" ]]; then
-                cat > "$manifest" <<'EOF'
-{
-  "plugins": []
-}
-EOF
-                echo "Created $manifest. Add your plugins there, then run action 12 again."
-                continue
-            fi
-            minecraft_version="$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d.get("installed_version", ""))' "$server_dir/server.json")"
-            [[ "$minecraft_version" =~ ^[0-9]+(\.[0-9]+){1,2}$ ]] || { echo "Installed Minecraft version is unknown; discover metadata first."; continue; }
-            check_output="$(python3 "$SCRIPT_DIR/lib/plugin-manager.py" check "$server_dir" "$manifest" "$minecraft_version" "$software")" || { echo "$check_output"; continue; }
-            if [[ "$check_output" == "[]" ]]; then
-                echo "All manifest plugins are up to date."
-                continue
-            fi
-            python3 - "$check_output" <<'PY'
-import json, sys
-for plugin in json.loads(sys.argv[1]):
-    print(f"  {plugin['name']}: {plugin['installed']} -> {plugin['available']}")
-PY
-            read -rp "Stop the server, back up plugins, and install these updates? [y/N]: " confirm
-            [[ "${confirm,,}" == "y" ]] || continue
-            was_active=false
-            [[ "$(systemctl is-active "$service" 2>/dev/null || true)" == "active" ]] && was_active=true
-            [[ "$was_active" == true ]] && sudo systemctl stop "$service"
-            plugin_backup="$(backup_server_files "$server_dir" plugins)"
-            if python3 "$SCRIPT_DIR/lib/plugin-manager.py" update "$server_dir" "$manifest" "$minecraft_version" "$software"; then
-                echo "Plugin updates installed. Backup: $plugin_backup"
-            else
-                echo "Plugin update failed. Backup: $plugin_backup"
-            fi
-            [[ "$was_active" == true ]] && sudo systemctl start "$service"
+            plugin_update_flow "$server_dir" "$service" "$software"
             ;;
         13)
             server_dir="$(systemctl show -p WorkingDirectory --value "$service" 2>/dev/null)"

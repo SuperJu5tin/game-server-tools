@@ -194,6 +194,35 @@ finish_server() {
     printf '  sudo systemctl stop %s\n' "$service_name"
 }
 
+update_restart_if_needed() {
+    local service="${UPDATE_RESTART_SERVICE:-}"
+    local was_active="${UPDATE_WAS_ACTIVE:-false}"
+    [[ -n "$service" ]] || return 0
+    UPDATE_RESTART_SERVICE=""
+    UPDATE_WAS_ACTIVE="false"
+    if [[ "$was_active" == true ]] && ! sudo systemctl start "$service"; then
+        printf 'Warning: update finished but could not restart %s. Start it manually.\n' "$service" >&2
+        return 1
+    fi
+}
+
+begin_server_update() {
+    local service="$1"
+    if [[ "$(systemctl is-active "$service" 2>/dev/null || true)" == "active" ]]; then
+        UPDATE_WAS_ACTIVE="true"
+    else
+        UPDATE_WAS_ACTIVE="false"
+    fi
+    sudo systemctl stop "$service" || return 1
+    UPDATE_RESTART_SERVICE="$service"
+    trap 'update_restart_if_needed' EXIT
+}
+
+finish_server_update() {
+    update_restart_if_needed || true
+    trap - EXIT
+}
+
 backup_server_files() {
     # Arguments: server directory, backup label.
     # Creates a timestamped, compressed snapshot outside live world/logs.

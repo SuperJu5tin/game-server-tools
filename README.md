@@ -14,7 +14,7 @@ chmod +x new-server.sh run.sh games/*/*.sh
 
 Run `./run.sh` to manage installed servers. Select a server to start, stop, inspect logs, update server software, manage Paper/Purpur plugins, discover plugins, or view SFTP connection details.
 
-The server action menu is:
+- The server action menu is:
 
 1. Start
 2. Stop
@@ -24,11 +24,11 @@ The server action menu is:
 6. Enable on boot
 7. Disable on boot
 8. Open mcrcon (Minecraft only)
-9. Check/update server software
+9. Update server software/version (auto-discovers server metadata first)
 10. Show saved server info
-11. Discover/regenerate server metadata
-12. Check/update plugins (Paper/Purpur)
-13. Discover plugins / create manifest draft
+11. Discover/regenerate server metadata (optional)
+12. Check and draft compatible plugin updates (Paper/Purpur)
+13. Discover plugins / create inventory draft
 14. Show SFTP connection details
 
 During Minecraft setup you can configure:
@@ -46,7 +46,7 @@ The manager can show connection details for opening an instance in FileZilla or 
 
 Minecraft plugin updates (Paper/Purpur) can be managed with action 12 using a per-server `plugins.json` manifest. Action 13 performs a first-pass scan of `plugins/*.jar`, reads Bukkit/Paper plugin metadata, and writes `plugins.discovery.json` as a draft. Review it and fill in provider/project values before copying it to `plugins.json`. The first version supports Modrinth and Hangar projects, checks compatibility with the saved Minecraft version, creates a compressed backup, stops the service, downloads safely, and restarts it if it was running. Choose **Update to latest Minecraft release** for a normal release update, **Keep Minecraft version and update server software** to refresh Purpur/Paper/Forge/Fabric while staying on the same Minecraft release, or **Install a specific Minecraft version** to pin or downgrade.
 
-Updates are staged before replacing the live launcher/jar where possible. Terraria and tModLoader updates use SteamCMD. Before each software update, the manager creates `backups/update-<timestamp>/files-before-update.tgz` with gzip compression. World directories and log files are excluded from these update snapshots to reduce disk usage; maintain separate world backups for recovery.
+Updates are staged before replacing the live launcher/jar where possible. Terraria and tModLoader updates use SteamCMD. The update action automatically refreshes server metadata instead of requiring a separate discovery step. Updates stop the service before touching server files and restart it only if it was running before. On Paper/Purpur, plugin update drafts query Modrinth and Hangar for releases compatible with both the installed Minecraft version and server software. Action 12 displays and saves the proposed plugin updates in `plugins.update-draft.json`, then asks before applying that exact draft. After changing Minecraft versions, check plugins against the new release before allowing players to join; the manager offers to draft compatible plugin updates, but does not silently install them. Before each software update, the manager creates `backups/update-<timestamp>/files-before-update.tgz` with gzip compression. World directories and log files are excluded from these update snapshots to reduce disk usage; maintain separate world backups for recovery.
 
 ## Requirements
 
