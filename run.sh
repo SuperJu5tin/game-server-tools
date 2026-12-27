@@ -54,8 +54,9 @@ while true; do
     echo "10) Show saved server info"
     echo "11) Discover/regenerate server metadata"
     echo "12) Check/update plugins"
-    echo "13) Back"
-    read -rp "Action [1-13]: " action
+    echo "13) Show SFTP connection details"
+    echo "14) Back"
+    read -rp "Action [1-14]: " action
 
     case "$action" in
         1) sudo systemctl start "$service" ;;
@@ -256,7 +257,26 @@ PY
             fi
             [[ "$was_active" == true ]] && sudo systemctl start "$service"
             ;;
-        13) continue ;;
+        13)
+            server_dir="$(systemctl show -p WorkingDirectory --value "$service" 2>/dev/null)"
+            service_user="$(systemctl show -p User --value "$service" 2>/dev/null)"
+            service_user="${service_user:-$USER}"
+            ssh_port="${SSH_PORT:-22}"
+            ssh_host="${SSH_HOST:-$(hostname -f 2>/dev/null || hostname)}"
+            if [[ -z "$server_dir" || ! -d "$server_dir" ]]; then
+                echo "Could not locate this server's working directory."
+                continue
+            fi
+            printf '\nSFTP connection details for %s:\n' "$service"
+            printf '  Host:        %s\n' "$ssh_host"
+            printf '  Port:        %s\n' "$ssh_port"
+            printf '  Username:    %s\n' "$service_user"
+            printf '  Remote path: %s\n' "$server_dir"
+            printf '  URI:         sftp://%s@%s:%s%s\n' "$service_user" "$ssh_host" "$ssh_port" "$server_dir"
+            printf '\nUse these details in FileZilla or your desktop file manager.\n'
+            printf 'This manager cannot open a window on your local computer when run over SSH.\n'
+            ;;
+        14) continue ;;
         *) echo "Invalid action." ;;
     esac
 done
